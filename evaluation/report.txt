@@ -1,0 +1,92 @@
+Dataset : 446 questions, 111 unique answers, 8 intents
+Test set: 141 questions (111 in-domain paraphrases, 30 out-of-scope)
+
+======================================================================
+1. INTENT CLASSIFIER
+======================================================================
+(a) 5-fold cross-validation on 446 dataset questions
+    accuracy = 0.886
+    NOTE: variants of the same answer can land in train AND test folds,
+    so this number is optimistic. See (b) for an honest estimate.
+
+(b) independent test questions (111 unseen paraphrases)
+    accuracy = 0.892
+
+                  precision    recall  f1-score   support
+
+       about_bot       1.00      0.33      0.50         3
+       ai_basics       1.00      0.91      0.95        11
+    data_science       0.75      1.00      0.86        15
+   deep_learning       1.00      0.67      0.80        15
+        greeting       1.00      1.00      1.00         2
+machine_learning       0.91      0.83      0.87        24
+             nlp       0.85      1.00      0.92        22
+          python       0.95      1.00      0.97        19
+
+        accuracy                           0.89       111
+       macro avg       0.93      0.84      0.86       111
+    weighted avg       0.91      0.89      0.89       111
+
+======================================================================
+2. ANSWER RETRIEVAL  (threshold = 0.4)
+======================================================================
+In-domain test questions   : 111
+  Top-1 retrieval accuracy (no threshold) : 86.5%
+  Correct answer returned                 : 84.7%
+  Wrong answer returned                   : 4.5%
+  Wrongly rejected (said Sorry)           : 10.8%
+Out-of-scope test questions: 30
+  Correctly rejected (said Sorry)         : 100.0%
+  Wrongly answered                        : 0.0%
+
+Overall metrics (each answer = one class, rejection = one class)
+  Accuracy            : 0.879
+  Precision (weighted): 0.808   Recall (weighted): 0.879   F1 (weighted): 0.837
+  Precision (macro)   : 0.832   Recall (macro)   : 0.848   F1 (macro)   : 0.838
+
+Answer-or-reject decision (positive class = 'question is answerable')
+  Precision: 1.000   Recall: 0.892   F1: 0.943
+
+Mistakes (first 15):
+  - 'how do machines understand pictures'  expected: What is computer vision?  | got: (rejected)  | conf=0.27
+  - 'what is gen AI'  expected: What is generative AI?  | got: What is artificial intelligence?  | conf=0.65
+  - 'explain learning with labeled data'  expected: What is supervised learning?  | got: (rejected)  | conf=0.37
+  - 'what is learning from unlabeled data called'  expected: What is unsupervised learning?  | got: (rejected)  | conf=0.36
+  - 'predicting a number using a straight line'  expected: What is linear regression?  | got: (rejected)  | conf=0.31
+  - 'what do TP, FP, TN and FN mean'  expected: What is a confusion matrix?  | got: (rejected)  | conf=0.25
+  - 'how do convolution filters detect features in images'  expected: What is a convolutional neural network?  | got: What are outliers?  | conf=0.43
+  - 'which neural network remembers earlier inputs in a sequence'  expected: What is a recurrent neural network?  | got: What is a neural network?  | conf=0.66
+  - 'how do weights get updated using the chain rule'  expected: What is backpropagation?  | got: (rejected)  | conf=0.29
+  - 'randomly turning off neurons while training'  expected: What is dropout?  | got: (rejected)  | conf=0.35
+  - 'how do we break text into tokens'  expected: What is tokenization?  | got: What is text classification?  | conf=0.41
+  - 'how to get the base dictionary form of a word'  expected: What is lemmatization?  | got: (rejected)  | conf=0.40
+  - 'how does ChatGPT generate text'  expected: What is a large language model?  | got: What is text classification?  | conf=0.43
+  - 'how to categorize emails into spam and ham'  expected: What is text classification?  | got: (rejected)  | conf=0.11
+  - 'how to convert categorical variables to numeric'  expected: What is one-hot encoding?  | got: (rejected)  | conf=0.40
+
+======================================================================
+3. ABLATION STUDY  (what does each component add?)
+======================================================================
+Configuration                                Top-1  Best thr  Accuracy@best  Acc@config
+A. TF-IDF + cosine only                      82.0%      0.05          80.1%       78.7%
+B. A + intent classification                 82.9%      0.33          81.6%       80.1%
+C. B + stem keyword overlap                  82.9%      0.32          81.6%       80.9%
+D. C + answer-text matching                  86.5%      0.39          85.8%       85.8%
+E. D + vocabulary coverage (FINAL BOT)       86.5%      0.38          87.9%       87.9%
+
+======================================================================
+4. THRESHOLD SWEEP (final bot)
+======================================================================
+(The threshold was chosen on this small test set, so the numbers are a bit
+ optimistic. Add more test questions to evaluation/test_questions.csv for a
+ more reliable estimate.)
+Threshold  Correct answers  Wrong answers  False rejects  OOD rejected  Accuracy
+     0.20            85.6%          11.7%           2.7%         80.0%     84.4%
+     0.30            85.6%           9.0%           5.4%         83.3%     85.1%
+     0.35            85.6%           7.2%           7.2%         90.0%     86.5%
+     0.40            84.7%           4.5%          10.8%        100.0%     87.9%  <-- config
+     0.45            81.1%           1.8%          17.1%        100.0%     85.1%
+     0.50            80.2%           1.8%          18.0%        100.0%     84.4%
+     0.55            78.4%           1.8%          19.8%        100.0%     83.0%
+     0.60            71.2%           1.8%          27.0%        100.0%     77.3%
+     0.70            62.2%           0.0%          37.8%        100.0%     70.2%

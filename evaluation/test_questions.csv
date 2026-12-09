@@ -1,0 +1,142 @@
+query,expected_question,expected_intent
+can you explain what AI is,What is artificial intelligence?,ai_basics
+who first used the term AI,Who coined the term artificial intelligence?,ai_basics
+what are the kinds of AI like narrow and general,What are the types of AI?,ai_basics
+how is deep learning different from machine learning and AI,"What is the difference between AI, machine learning and deep learning?",ai_basics
+examples of AI in daily life,What are the applications of AI?,ai_basics
+what is alan turing's test for intelligence,What is the Turing test?,ai_basics
+why do AI systems show bias,What is bias in AI?,ai_basics
+what is meant by an agent in artificial intelligence,What is an intelligent agent?,ai_basics
+how do expert systems make decisions,What is an expert system?,ai_basics
+how do machines understand pictures,What is computer vision?,ai_basics
+what is gen AI,What is generative AI?,ai_basics
+tell me about machine learning,What is machine learning?,machine_learning
+which types of ML exist,What are the types of machine learning?,machine_learning
+explain learning with labeled data,What is supervised learning?,machine_learning
+what is learning from unlabeled data called,What is unsupervised learning?,machine_learning
+learning with rewards and penalties,What is reinforcement learning?,machine_learning
+"my model memorizes the training data, what is this problem",What is overfitting?,machine_learning
+what happens when a model is too simple,What is underfitting?,machine_learning
+how does k fold validation work,What is cross-validation?,machine_learning
+explain how a decision tree classifies data,What is a decision tree?,machine_learning
+what is the random forest method,What is a random forest?,machine_learning
+predicting a number using a straight line,What is linear regression?,machine_learning
+why is logistic regression used for classification,What is logistic regression?,machine_learning
+how does the nearest neighbour algorithm classify a point,What is k-nearest neighbors?,machine_learning
+what is the idea behind SVMs,What is a support vector machine?,machine_learning
+how do you group data into clusters with k means,What is k-means clustering?,machine_learning
+how do we minimize loss using gradients,What is gradient descent?,machine_learning
+"what do TP, FP, TN and FN mean",What is a confusion matrix?,machine_learning
+what do precision and recall measure,What are precision and recall?,machine_learning
+how to calculate f1,What is the F1 score?,machine_learning
+why split the dataset into train and test parts,What is the train test split?,machine_learning
+what do L1 and L2 penalties do,What is regularization?,machine_learning
+tradeoff between bias and variance,What is the bias variance tradeoff?,machine_learning
+difference between bagging and boosting methods,What is ensemble learning?,machine_learning
+what is grid search for tuning,What is a hyperparameter?,machine_learning
+what is deep learning all about,What is deep learning?,deep_learning
+how do neurons and layers work together in a network,What is a neural network?,deep_learning
+how do convolution filters detect features in images,What is a convolutional neural network?,deep_learning
+which neural network remembers earlier inputs in a sequence,What is a recurrent neural network?,deep_learning
+what are forget gate and input gate,What is LSTM?,deep_learning
+what is attention in transformer models,What is a transformer model?,deep_learning
+what are relu and sigmoid,What is an activation function?,deep_learning
+how do weights get updated using the chain rule,What is backpropagation?,deep_learning
+randomly turning off neurons while training,What is dropout?,deep_learning
+what is a batch size and an epoch,What is an epoch?,deep_learning
+what happens if the learning rate is too high,What is the learning rate?,deep_learning
+generator and discriminator networks,What is a GAN?,deep_learning
+fine tuning a pre-trained model,What is transfer learning?,deep_learning
+why do gradients vanish in deep networks,What is the vanishing gradient problem?,deep_learning
+encoder decoder network for compressing data,What is an autoencoder?,deep_learning
+what is natural language processing about,What is natural language processing?,nlp
+real life use cases of NLP,What are the applications of NLP?,nlp
+how do we break text into tokens,What is tokenization?,nlp
+why remove common words like the and is from text,What are stopwords?,nlp
+how does the porter stemmer reduce words to roots,What is stemming?,nlp
+how to get the base dictionary form of a word,What is lemmatization?,nlp
+how are stemming and lemmatization different,What is the difference between stemming and lemmatization?,nlp
+tagging words as nouns and verbs,What is POS tagging?,nlp
+how to detect names of people and organizations in text,What is named entity recognition?,nlp
+how are term frequency and inverse document frequency combined,What is TF-IDF?,nlp
+how to compare two documents using vectors and angle,What is cosine similarity?,nlp
+what is the bag of words approach,What is bag of words?,nlp
+how are words converted to vectors that capture meaning,What are word embeddings?,nlp
+how to find if a review is positive or negative,What is sentiment analysis?,nlp
+how do chatbots figure out what the user wants,What is intent classification?,nlp
+what is a bigram,What is an n-gram?,nlp
+tell me about the BERT language model,What is BERT?,nlp
+how does ChatGPT generate text,What is a large language model?,nlp
+what is a chatbot and how does it work,What is a chatbot?,nlp
+how to categorize emails into spam and ham,What is text classification?,nlp
+how does automatic language translation work,What is machine translation?,nlp
+steps to prepare text before feeding it to a model,What is text preprocessing?,nlp
+tell me about the python programming language,What is Python?,python
+why do people use python for AI,Why is Python popular for machine learning?,python
+difference between tuple and list,What is the difference between a list and a tuple in Python?,python
+how do python dicts store key value pairs,What is a dictionary in Python?,python
+what is numpy used for,What is NumPy?,python
+how do I use dataframes in pandas,What is Pandas?,python
+how to draw charts in python with matplotlib,What is Matplotlib?,python
+which library should I use for classic ML in python,What is scikit-learn?,python
+who created tensorflow,What is TensorFlow?,python
+what is facebook's deep learning library pytorch,What is PyTorch?,python
+pytorch or tensorflow which one should I choose,What is the difference between TensorFlow and PyTorch?,python
+what can I do with nltk,What is NLTK?,python
+what is spacy used for,What is spaCy?,python
+nltk or spacy for an nlp project,What is the difference between NLTK and spaCy?,python
+how to set up a python venv,What is a virtual environment in Python?,python
+how do I install a package with pip,What is pip?,python
+what are jupyter notebooks,What is Jupyter Notebook?,python
+how to write a list comprehension,What is a list comprehension?,python
+what is a lambda in python,What is a lambda function?,python
+what does a data scientist do all day,What is data science?,data_science
+what are the stages of a data science project,What is the data science lifecycle?,data_science
+how to clean messy data,What is data cleaning?,data_science
+what is EDA in data analysis,What is exploratory data analysis?,data_science
+how to fill missing values,How do you handle missing values?,data_science
+min max scaling vs standardization,What is feature scaling?,data_science
+how to detect outliers in a dataset,What are outliers?,data_science
+what are the three Vs of big data,What is big data?,data_science
+how to visualise data with charts,What is data visualization?,data_science
+does correlation mean causation,What is correlation?,data_science
+how does PCA reduce dimensions,What is PCA?,data_science
+how to create new features from existing columns,What is feature engineering?,data_science
+how to convert categorical variables to numeric,What is one-hot encoding?,data_science
+what to do when classes are imbalanced,What is an imbalanced dataset?,data_science
+what is sql used for,What is SQL?,data_science
+good morning,Hi,greeting
+thanks for your help,Thank you,greeting
+can you introduce yourself,Who are you?,about_bot
+what subjects do you cover,What can you do?,about_bot
+are you built with ChatGPT,How do you work?,about_bot
+What is the capital of France?,,out_of_scope
+Who won the cricket world cup?,,out_of_scope
+How do I bake a chocolate cake?,,out_of_scope
+What is the weather today in Mumbai?,,out_of_scope
+Tell me a joke,,out_of_scope
+What is the price of gold today?,,out_of_scope
+Who is the prime minister of India?,,out_of_scope
+How to lose weight fast?,,out_of_scope
+What is blockchain?,,out_of_scope
+Explain photosynthesis,,out_of_scope
+What is quantum computing?,,out_of_scope
+What is Java?,,out_of_scope
+Recommend a good movie to watch,,out_of_scope
+How far is the moon from the earth?,,out_of_scope
+What is the meaning of life?,,out_of_scope
+How do I cook pasta using Python?,,out_of_scope
+Who is the best football player?,,out_of_scope
+How to learn guitar quickly?,,out_of_scope
+Who is Elon Musk?,,out_of_scope
+What is the stock market?,,out_of_scope
+Translate hello into French,,out_of_scope
+What is HTML?,,out_of_scope
+What is cloud computing?,,out_of_scope
+Explain the theory of relativity,,out_of_scope
+When is the next train to Pune?,,out_of_scope
+What is the speed of light?,,out_of_scope
+What is cybersecurity?,,out_of_scope
+How to change a flat tyre?,,out_of_scope
+What is Docker?,,out_of_scope
+Tell me about the history of Rome,,out_of_scope
