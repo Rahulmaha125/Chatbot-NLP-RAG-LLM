@@ -17,7 +17,7 @@ from chatbot import QAChatbot, Response
 
 BANNER = """
 ==============================================================
-   NLP-BASED Q&A CHATBOT  (Phase 1 - Traditional NLP + ML)
+   NLP-BASED Q&A CHATBOT  (Retrieval + optional Groq LLM)
    Topics: AI | Machine Learning | Deep Learning | NLP |
            Python | Data Science
 --------------------------------------------------------------
@@ -71,10 +71,10 @@ def print_response(response: Response, debug: bool, threshold: float) -> None:
         print(f"\n(Spelling corrected: {fixes})", end="")
     print(f"\nBot: {response.message}")
     if response.status == "answer":
-        print(f"     [Confidence: {response.confidence:.1%} | Intent: {response.intent} "
+        print(f"     [Similarity: {response.confidence:.1%} | Intent: {response.intent} "
               f"| Matched: \"{response.matched_question}\"]")
     elif response.status == "low_confidence":
-        print(f"     [Confidence: {response.confidence:.1%} is below the threshold "
+        print(f"     [Similarity: {response.confidence:.1%} is below the threshold "
               f"{threshold:.0%} | Closest: \"{response.matched_question}\"]")
     if debug:
         print_debug(response)
@@ -82,14 +82,25 @@ def print_response(response: Response, debug: bool, threshold: float) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="NLP-based Q&A chatbot (Phase 1)")
+    parser = argparse.ArgumentParser(
+        description="NLP-based Q&A chatbot with dense retrieval and Groq generation"
+    )
     parser.add_argument("--debug", action="store_true", help="show all NLP steps")
     parser.add_argument("--threshold", type=float, default=config.CONFIDENCE_THRESHOLD,
-                        help="confidence threshold between 0 and 1")
+                        help="minimum retrieval similarity between 0 and 1")
+    parser.add_argument(
+        "--retrieval-only",
+        action="store_true",
+        help="return the stored answer without calling Groq",
+    )
     args = parser.parse_args()
 
-    print("Loading NLP models, please wait ...")
-    bot = QAChatbot(threshold=args.threshold, verbose=True)
+    print("Loading NLP, embedding, and LLM components, please wait ...")
+    bot = QAChatbot(
+        threshold=args.threshold,
+        verbose=True,
+        use_llm=not args.retrieval_only,
+    )
     debug = args.debug
     print(BANNER)
 

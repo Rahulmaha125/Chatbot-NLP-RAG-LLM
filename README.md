@@ -1,11 +1,12 @@
-# NLP-Based Q&A Chatbot (Phase 1)
+# NLP-Based Q&A Chatbot (RAG)
 
 A terminal chatbot that answers questions about **AI, Machine Learning, Deep Learning,
-NLP, Python and Data Science** using **only traditional NLP + Machine Learning**.
+NLP, Python and Data Science** using retrieval-augmented generation.
 
-* No LLM, no external AI API, no RAG, no vector database, no generative AI.
-* Libraries: NLTK, spaCy, scikit-learn, Pandas, NumPy.
-* All answers live in `dataset/questions.csv` - nothing is hard-coded in the code.
+* Sentence embeddings retrieve relevant Q&A records; Groq generates a response grounded in them.
+* Set `GROQ_API_KEY` to use generation; `--retrieval-only` runs without the API.
+* Libraries: NLTK, spaCy, sentence-transformers, Groq, scikit-learn, Pandas, NumPy.
+* Source knowledge lives in `dataset/questions.csv`.
 
 ---------------------------------------------------------------------------
 
@@ -18,6 +19,8 @@ python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
 python -m spacy download en_core_web_sm
+$env:GROQ_API_KEY = "your-groq-api-key"
+python main.py
 ```
 If PowerShell blocks activation, run once:
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
@@ -29,8 +32,14 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 python -m spacy download en_core_web_sm
+export GROQ_API_KEY="your-groq-api-key"
+python main.py
 ```
 The first run also downloads small NLTK data packages (internet needed one time).
+The embedding model (`all-MiniLM-L6-v2`) is downloaded on first run. Its vectors
+are cached locally in `vector_store/`; the cache is rebuilt automatically when
+the dataset or configured model changes. Keep the Groq API key in an environment
+variable; do not put it in source code or commit it.
 In VS Code select the interpreter: `Ctrl+Shift+P` -> *Python: Select Interpreter* -> `venv`.
 
 ## 2. Run
@@ -39,17 +48,18 @@ In VS Code select the interpreter: `Ctrl+Shift+P` -> *Python: Select Interpreter
 python main.py                 # normal mode
 python main.py --debug         # also prints every NLP step for each question
 python main.py --threshold 0.5 # stricter confidence threshold
+python main.py --retrieval-only # return stored answers without Groq
 ```
 Commands inside the chatbot: `/help`, `/debug` (toggle NLP steps), `exit` / `quit` / `bye`.
 
 ```
 You: What's ML?
-Bot: Machine learning (ML) is a branch of AI in which computers learn patterns from data ...
-     [Confidence: 99.6% | Intent: machine_learning | Matched: "What is machine learning?"]
+Bot: Machine learning is a type of AI that learns patterns from data.
+     [Similarity: 100.0% | Intent: machine_learning | Matched: "What is machine learning?"]
 
 You: What is the capital of France?
 Bot: Sorry, I don't have enough information to answer that question.
-     [Confidence: 0.0% is below the threshold 40% | Closest: "What is artificial intelligence?"]
+     [Similarity: 10.0% is below the threshold 40% | Closest: "Explain confusion matrix"]
 ```
 
 ## 3. Project structure
@@ -64,18 +74,20 @@ NLP_QA_CHATBOT/
 │   ├── ner.py                   named entity recognition (spaCy + rule-based TECH entities)
 │   ├── lemmatization.py         lemmatization (WordNet, POS-aware) + stemming
 │   ├── pipeline.py              connects all steps above in the right order
-│   ├── intent_classifier.py     TF-IDF + Logistic Regression
-│   ├── vectorization.py         TF-IDF vectorization
-│   ├── similarity.py            cosine similarity, stem overlap, confidence score
+│   ├── retriever.py             sentence embeddings + local cosine-similarity search
+│   ├── answer_generator.py      Groq chat completion grounded in retrieved records
+│   ├── intent_classifier.py     original TF-IDF + Logistic Regression baseline
+│   ├── vectorization.py         original TF-IDF baseline
+│   ├── similarity.py            original lexical similarity baseline
 │   ├── spell_correction.py      typo correction + vocabulary coverage
 │   ├── answer_retrieval.py      loads the CSV, returns answers
 │   ├── spacy_loader.py          loads spaCy once and shares it
 │   └── nltk_setup.py            downloads NLTK data when missing
 ├── evaluation/
-│   ├── evaluate.py              accuracy / precision / recall / F1, ablation, threshold sweep
+│   ├── evaluate.py              retrieval accuracy and threshold sweep
 │   ├── test_questions.csv       141 independent test questions (111 paraphrases + 30 out-of-scope)
 │   └── report.txt               last evaluation report
-├── tests/test_chatbot.py        29 automatic tests (variations, unknown questions, edge cases)
+├── tests/test_chatbot.py        automatic tests for retrieval and chatbot behavior
 ├── config.py                    threshold, weights, abbreviations, entity list ...
 ├── chatbot.py                   QAChatbot class: connects all modules
 ├── main.py                      terminal interface
@@ -86,55 +98,33 @@ NLP_QA_CHATBOT/
 
 ```
 User input
- -> Text cleaning            remove URLs, symbols, extra spaces (keeps the original case)
- -> Normalization            what's -> what is, ML -> machine learning, "tf idf" -> tf-idf
- -> Tokenization             NLTK word_tokenize
- -> POS tagging + NER        spaCy (needs the original case: "Python" vs "python")
- -> Lowercasing, punctuation removal, stopword removal
- -> Lemmatization            WordNet + POS tag (models -> model, learning -> learn)
- -> Stemming                 used for the fallback keyword-overlap score
- -> Feature extraction       lemmas + one extra "ent_<word>" feature per entity
- -> Spelling correction      only for words the dataset has never seen
- -> Intent classification    TF-IDF + Logistic Regression -> probability of every intent
- -> TF-IDF vectorization     words + word pairs
- -> Cosine similarity        user question vs every dataset question (and answer text)
- -> Best question matching   highest confidence score
- -> Confidence threshold     below 0.40 -> "Sorry, I don't have enough information ..."
- -> Answer retrieval         answer text from the CSV
+ -> Validate and normalize the question
+ -> Correct a likely typo using the dataset vocabulary
+ -> Encode the query with sentence-transformers
+ -> Compare its vector with the cached Q&A vectors
+ -> Retrieve the top matching dataset rows
+ -> Reject if the best similarity is below the configured threshold
+ -> Send the question and retrieved Q&A context to Groq
+ -> Return the generated answer and matched source
 ```
 
-**Confidence score**
-
-```
-lexical    = 1 - (1 - cos(question, dataset question)) * (1 - 1.0 * cos(question, dataset answer))
-confidence = (0.70 * lexical + 0.20 * P(intent) + 0.10 * stem_overlap) * coverage
-```
-* `P(intent)`  - probability that the question has the same intent as the matched dataset question
-* `stem_overlap` - Dice coefficient of stems ("classify" ~ "classification")
-* `coverage`  - share of the user's words that exist in the dataset; unknown words
-  ("how to BAKE a CAKE using python") lower the score
-
-Every weight is in `config.py`.
+Each indexed item contains a dataset question, its answer, and its intent. The
+embedding model converts each item and the user's query into vectors; normalized
+dot product gives the cosine-similarity retrieval score. The current dataset is
+small, so NumPy performs local vector search without a separate vector database.
+Only the question and retrieved Q&A context are sent to Groq for generation.
+With `--retrieval-only`, the chatbot returns the stored CSV answer instead.
 
 ### Role of each NLP concept
 
 | Concept | Role in the chatbot |
 |---|---|
-| Text cleaning | removes noise before anything else |
-| Normalization | one standard form for contractions, abbreviations, phrases |
-| Lowercasing | "AI", "Ai", "ai" are the same word (done after POS/NER, which need capitals) |
-| Tokenization | base of all later steps |
-| Stopword removal | TF-IDF focuses on topic words |
-| Punctuation removal | `?`, `!` never affect matching |
-| POS tagging | correct lemmas; removes useless word types |
-| NER | entities (Python, TensorFlow, Google) get extra TF-IDF weight, so "What is PyTorch?" is not confused with "What is TensorFlow?"; entities are never lemmatized ("pandas" stays "pandas") |
-| Lemmatization | main word-form normalization for TF-IDF |
-| Stemming | fallback keyword score |
-| TF-IDF | weighted numeric vectors |
-| Cosine similarity | how close two questions are |
-| Intent classification | topic probability used in the confidence score |
-| Question similarity matching | picks the best dataset question |
-| Confidence threshold | refuses to guess when unsure |
+| Text cleaning and normalization | prepare user input and standardize abbreviations |
+| Tokenization, POS, NER, lemmatization | support the NLP debug view and typo-correction vocabulary |
+| Spelling correction | fixes likely typos before embedding the query |
+| Sentence embeddings | represent question meaning as numeric vectors |
+| Cosine similarity | ranks dataset Q&A rows by closeness to the user query |
+| Retrieval threshold | refuses to answer when the best match is too weak |
 
 ## 5. Evaluation
 
@@ -143,24 +133,10 @@ python evaluation/evaluate.py      # writes evaluation/report.txt
 python -m unittest discover -s tests -v
 ```
 
-Results on 141 independent test questions (111 unseen paraphrases + 30 out-of-scope):
-
-| Metric | Result |
-|---|---|
-| Intent classifier accuracy (unseen paraphrases) | 89.2 % |
-| Top-1 retrieval accuracy (in-domain, no threshold) | 86.5 % |
-| Correct answer returned (threshold 0.40) | 84.7 % |
-| Wrong answer returned | 4.5 % |
-| Out-of-scope questions correctly rejected | 100 % |
-| Overall accuracy (answers + rejections) | 87.9 % |
-| Weighted precision / recall / F1 | 0.81 / 0.88 / 0.84 |
-| "Should the bot answer?" precision / recall / F1 | 1.00 / 0.89 / 0.94 |
-
-Ablation (overall accuracy at the configured threshold): TF-IDF only 78.7 % ->
-+ intent 80.1 % -> + stems 80.9 % -> + answer-text matching 85.8 % -> + coverage (final) 87.9 %.
-
-Note: the threshold and weights were tuned on this small test set, so the numbers are
-slightly optimistic. Add more rows to `evaluation/test_questions.csv` for a stronger estimate.
+The evaluation reports retrieval accuracy, rejected out-of-scope questions, and
+a threshold sweep. It runs in retrieval-only mode and does not call Groq. Use
+more independent test questions before choosing a final threshold; the current
+test set is small.
 
 ## 6. Add new knowledge (no code change)
 
@@ -170,14 +146,16 @@ question,answer,intent
 What is clustering?,Clustering groups similar data points ...,machine_learning
 Define clustering,Clustering groups similar data points ...,machine_learning
 ```
-Restart the chatbot. Add a new technical word to `TECH_ENTITIES` in `config.py` if you want
-it recognised as an entity.
+Restart the chatbot. The cached vector index is rebuilt automatically if the
+dataset contents change. Add a new technical word to `TECH_ENTITIES` in
+`config.py` if you want it recognised as an entity by the preprocessing pipeline.
 
 ## 7. Known limitations (good for the viva discussion)
 
-* Matching is **lexical**: it cannot understand meaning when the user's words are completely
-  different from the dataset ("how do machines understand pictures" vs "computer vision").
-  Typical rejected paraphrases are listed in `evaluation/report.txt`.
-* It can only answer what is in the dataset. It never generates new text.
+* Dense retrieval can match paraphrases better than lexical matching, but it can
+  still retrieve the wrong row; tune the threshold and evaluate with new questions.
+* The LLM can still produce unsupported details; retrieved context and the
+  similarity threshold reduce, but do not eliminate, that risk.
 * Typo correction works for words close to a dataset word (difflib) and skips real English words.
-* These limits are exactly what **Phase 2 (RAG / embeddings)** and **Phase 3 (LLM)** will improve.
+* Groq API use requires internet access and may be subject to account rate limits
+  or charges.

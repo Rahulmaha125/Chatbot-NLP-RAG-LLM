@@ -3,26 +3,28 @@ chatbot.py
 ----------
 The QAChatbot class connects every module:
 
-  User input -> text pipeline (clean, normalize, tokenize, POS, NER,
-  stopwords, lemmas, stems) -> intent classification -> TF-IDF vector ->
-  cosine similarity with every dataset question -> confidence score ->
-  threshold check -> answer retrieval.
+  User input -> text pipeline -> typo correction -> sentence embedding ->
+  dense retrieval over cached Q&A vectors -> threshold check -> CSV answer.
 """
 
 from dataclasses import dataclass, field
-from typing import List, Optional
-
-import numpy as np
+import re
+from typing import Dict, List, Optional
 
 import config
 from modules.answer_retrieval import AnswerStore
-from modules.intent_classifier import IntentClassifier
-from modules.nltk_setup import ensure_nltk_data
-from modules.pipeline import ProcessedText, process_text
+from modules.answer_generator import GroqAnswerGenerator
 from modules.lemmatization import stem_tokens
-from modules.similarity import combine_scores, cosine_scores, stem_overlap_scores
-from modules.spell_correction import correct_tokens, vocabulary_coverage
-from modules.vectorization import TfidfEncoder
+from modules.nltk_setup import ensure_nltk_data
+from modules import preprocessing as prep
+from modules.pipeline import ProcessedText, process_text
+from modules.retriever import AnswerRetriever, RetrievedAnswer
+from modules.spell_correction import correct_tokens
+
+
+def _question_key(text: str) -> str:
+    normalized = prep.normalize_text(prep.clean_text(text))
+    return " ".join(prep.remove_punctuation(prep.to_lowercase(normalized)).split())
 
 
 @dataclass
@@ -45,50 +47,44 @@ class Response:
 class QAChatbot:
     def __init__(self, dataset_path=config.DATASET_PATH,
                  threshold: float = config.CONFIDENCE_THRESHOLD,
-                 weights: tuple = (config.W_COSINE, config.W_INTENT, config.W_STEM),
-                 answer_weight: float = config.ANSWER_WEIGHT,
-                 coverage_power: float = config.COVERAGE_POWER,
-                 verbose: bool = False):
+                 verbose: bool = False, use_llm: bool = True,
+                 answer_generator: Optional[GroqAnswerGenerator] = None):
+        if answer_generator is not None and not use_llm:
+            raise ValueError("An answer generator cannot be set when use_llm is False.")
+        self.answer_generator = answer_generator
+        if use_llm and self.answer_generator is None:
+            self.answer_generator = GroqAnswerGenerator()
+
         ensure_nltk_data()
         self.threshold = threshold
-        self.weights = weights
-        self.answer_weight = answer_weight
-        self.coverage_power = coverage_power
-
-                         
         self.store = AnswerStore(dataset_path)
         self.questions = self.store.questions
         self.intents = self.store.intents
+        self.exact_question_indices: Dict[str, int] = {}
+        for index, question in enumerate(self.questions):
+            self.exact_question_indices.setdefault(_question_key(question), index)
 
-                                                                 
-        self.processed_questions = [process_text(q) for q in self.questions]
-        feature_texts = [p.feature_text for p in self.processed_questions]
-        self.question_stems = [set(p.stems) for p in self.processed_questions]
-
-                                                                               
-                                                            
-        unique_answers = list(dict.fromkeys(self.store.data["answer"]))
-        answer_index = {a: i for i, a in enumerate(unique_answers)}
-        self.row_to_answer = np.array([answer_index[a] for a in self.store.data["answer"]])
-        processed_answers = [process_text(a) for a in unique_answers]
-        self.answer_encoder = TfidfEncoder()
-        self.answer_matrix = self.answer_encoder.fit([p.feature_text for p in processed_answers])
-
-                                                                            
-        self.vocabulary = {w for p in self.processed_questions + processed_answers
-                           for w in p.lemmas}
-
-                                        
-        self.intent_classifier = IntentClassifier().fit(feature_texts, self.intents)
-
-                                                   
-        self.encoder = TfidfEncoder()
-        self.matrix = self.encoder.fit(feature_texts)
+        processed_texts = [process_text(q) for q in self.questions]
+        processed_texts.extend(
+            process_text(answer)
+            for answer in dict.fromkeys(self.store.data["answer"])
+        )
+        self.vocabulary = {
+            word for processed in processed_texts for word in processed.lemmas
+        }
+        self.retriever = AnswerRetriever(
+            questions=self.questions,
+            answers=self.store.data["answer"].tolist(),
+            intents=self.intents,
+            model_name=config.EMBEDDING_MODEL,
+            index_path=config.VECTOR_INDEX_PATH,
+        )
 
         if verbose:
             print(f"[info] {len(self.store)} questions | "
                   f"{len(set(self.intents))} intents | "
-                  f"{self.encoder.vocabulary_size} TF-IDF features")
+                  f"retrieval model: {config.EMBEDDING_MODEL} | "
+                  f"answer model: {config.GROQ_MODEL if use_llm else 'disabled'}")
 
                                                                         
     def get_response(self, user_input: str) -> Response:
@@ -110,64 +106,66 @@ class QAChatbot:
                                        "Please add a topic, e.g. 'What is machine learning?'",
                             processed=processed)
 
-                                                                             
-        self._correct_spelling(processed)
+        exact_index = self.exact_question_indices.get(_question_key(text))
+        if exact_index is not None:
+            matches = [
+                RetrievedAnswer(
+                    index=exact_index,
+                    question=self.questions[exact_index],
+                    answer=self.store.get_answer(exact_index),
+                    intent=self.intents[exact_index],
+                    score=1.0,
+                )
+            ]
+        else:
+            query_text = self._correct_spelling(processed, processed.normalized)
+            matches = self.retriever.retrieve(
+                query_text,
+                top_k=config.RETRIEVAL_TOP_K,
+            )
 
-                                                                          
-        feature_text = processed.feature_text
-        intent, intent_prob = self.intent_classifier.predict(feature_text)
-        candidate_intent_prob = self.intent_classifier.probability_for(feature_text, self.intents)
-
-                                                                           
-        query_vector = self.encoder.transform([feature_text])
-        cosine = cosine_scores(query_vector, self.matrix)
-        answer_cosine = cosine_scores(self.answer_encoder.transform([feature_text]),
-                                      self.answer_matrix)[self.row_to_answer]
-
-                                                                            
-        stem = stem_overlap_scores(processed.stems, self.question_stems)
-        confidence = combine_scores(cosine, answer_cosine, candidate_intent_prob, stem,
-                                    self.weights, self.answer_weight)
-
-                                                               
-        coverage = vocabulary_coverage(processed.lemmas, self.vocabulary)
-        confidence = confidence * (coverage ** self.coverage_power)
-
-                                                                            
-        best = int(np.argmax(confidence))
-        best_conf, best_cos = float(confidence[best]), float(cosine[best])
-        best_ans_cos = float(answer_cosine[best])
-        order = np.argsort(confidence)[::-1]
+        best = matches[0]
         top = []
+        context = []
         seen_answers = set()
-        for i in order:                                                       
-            ans = self.store.get_answer(int(i))
-            if ans in seen_answers:
+        for match in matches:
+            if match.answer in seen_answers:
                 continue
-            seen_answers.add(ans)
-            top.append((self.questions[int(i)], float(confidence[i])))
-            if len(top) == 3:
-                break
+            seen_answers.add(match.answer)
+            context.append(match)
+            top.append((match.question, match.score))
 
-        base = dict(confidence=best_conf, cosine=best_cos, answer_cosine=best_ans_cos,
-                    coverage=coverage, intent=intent,
-                    intent_prob=float(intent_prob), matched_question=self.questions[best],
-                    matched_index=best, top_matches=top, processed=processed)
+        base = dict(confidence=best.score, cosine=best.score, answer_cosine=0.0,
+                    coverage=1.0, intent=best.intent, intent_prob=0.0,
+                    matched_question=best.question, matched_index=best.index,
+                    top_matches=top, processed=processed)
 
-                                                                             
-        if max(best_cos, best_ans_cos) < config.MIN_COSINE or best_conf < self.threshold:
+        if best.score < self.threshold:
             return Response("low_confidence", config.NO_ANSWER_MESSAGE, **base)
 
-                                                                             
-        return Response("answer", self.store.get_answer(best), **base)
+        answer = best.answer
+        if self.answer_generator is not None:
+            answer = self.answer_generator.generate(text, context)
+        return Response("answer", answer, **base)
 
-                                                                        
-    def _correct_spelling(self, processed: ProcessedText) -> None:
-        """Replace misspelled words (in place) by the closest dataset word."""
+    def _correct_spelling(self, processed: ProcessedText, query: str) -> str:
+        """Correct known typos and return the text used for semantic retrieval."""
+        original_lemmas = list(processed.lemmas)
         lemmas, changes = correct_tokens(processed.lemmas, self.vocabulary)
         if not changes:
-            return
+            return query
+
+        for token, lemma in zip(processed.filtered, original_lemmas):
+            replacement = changes.get(lemma)
+            if replacement:
+                query = re.sub(
+                    rf"\b{re.escape(token)}\b",
+                    replacement,
+                    query,
+                    flags=re.IGNORECASE,
+                )
         processed.corrections = changes
         processed.lemmas = lemmas
         processed.stems = stem_tokens(lemmas)
         processed.features = [changes.get(f, f) for f in processed.features]
+        return query

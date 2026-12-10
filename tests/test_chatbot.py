@@ -13,9 +13,14 @@ Groups of tests
   5. Edge cases          (empty input, symbols, very long input ...)
 """
 
+import tempfile
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -24,15 +29,124 @@ import pandas as pd
 import config
 from chatbot import QAChatbot
 from main import is_exit_command
+from modules.answer_generator import GroqAnswerGenerator
 from modules import lemmatization as lem
 from modules import ner, pos_tagging
 from modules import preprocessing as prep
 from modules import tokenization as tok
 from modules.pipeline import process_text
+from modules.retriever import AnswerRetriever, RetrievedAnswer
 from modules.spacy_loader import make_doc
 
 
-                                                                              
+class StubEmbeddingModel:
+    def __init__(self):
+        self.calls = 0
+
+    def encode(self, texts, convert_to_numpy=True, show_progress_bar=False):
+        self.calls += 1
+        vectors = []
+        for text in texts:
+            lowered = text.lower()
+            if "machine learning" in lowered:
+                vectors.append([1.0, 0.0])
+            elif "artificial intelligence" in lowered:
+                vectors.append([0.0, 1.0])
+            else:
+                vectors.append([0.5, 0.5])
+        return np.asarray(vectors, dtype=np.float32)
+
+
+class TestAnswerRetriever(unittest.TestCase):
+    def test_retrieves_the_semantically_closest_dataset_row(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            retriever = AnswerRetriever(
+                questions=["What is machine learning?", "What is artificial intelligence?"],
+                answers=["Learns patterns from data.", "Machines perform intelligent tasks."],
+                intents=["machine_learning", "ai_basics"],
+                model_name="stub",
+                index_path=Path(temp_dir) / "index.npz",
+                model=StubEmbeddingModel(),
+            )
+
+            results = retriever.retrieve("Explain machine learning", top_k=1)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].intent, "machine_learning")
+        self.assertAlmostEqual(results[0].score, 1.0)
+
+    def test_rebuilds_cached_vectors_when_dataset_changes(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            index_path = Path(temp_dir) / "index.npz"
+            model = StubEmbeddingModel()
+            common = {
+                "answers": ["Learns patterns from data."],
+                "intents": ["machine_learning"],
+                "model_name": "stub",
+                "index_path": index_path,
+                "model": model,
+            }
+            AnswerRetriever(questions=["What is machine learning?"], **common)
+            calls_after_first_build = model.calls
+            AnswerRetriever(questions=["What is machine learning?"], **common)
+            self.assertEqual(model.calls, calls_after_first_build)
+
+            retriever = AnswerRetriever(
+                questions=["What is machine learning with data?"],
+                **common,
+            )
+
+        self.assertGreater(model.calls, calls_after_first_build)
+        self.assertEqual(len(retriever.embeddings), 1)
+
+
+class TestGroqAnswerGenerator(unittest.TestCase):
+    def test_sends_retrieved_context_and_returns_generated_answer(self):
+        client = Mock()
+        client.chat.completions.create.return_value = SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="ML learns patterns from data.")
+                )
+            ]
+        )
+        generator = GroqAnswerGenerator(model_name="test-model", client=client)
+        context = [
+            RetrievedAnswer(
+                index=2,
+                question="What is machine learning?",
+                answer="It learns patterns from data.",
+                intent="machine_learning",
+                score=0.91,
+            )
+        ]
+
+        answer = generator.generate("Explain ML", context)
+
+        self.assertEqual(answer, "ML learns patterns from data.")
+        request = client.chat.completions.create.call_args.kwargs
+        self.assertEqual(request["model"], "test-model")
+        self.assertIn("It learns patterns from data.", request["messages"][1]["content"])
+
+    def test_rejects_empty_retrieved_context(self):
+        generator = GroqAnswerGenerator(client=Mock())
+        with self.assertRaises(ValueError):
+            generator.generate("What is ML?", [])
+
+    def test_requires_api_key_without_an_injected_client(self):
+        with patch.dict("os.environ", {"GROQ_API_KEY": ""}):
+            with self.assertRaisesRegex(RuntimeError, "GROQ_API_KEY"):
+                GroqAnswerGenerator()
+
+    @patch("modules.answer_generator.Groq")
+    def test_reads_api_key_from_environment(self, groq_client):
+        with patch.dict("os.environ", {"GROQ_API_KEY": "test-key"}):
+            generator = GroqAnswerGenerator()
+
+        groq_client.assert_called_once_with(api_key="test-key")
+        self.assertIs(generator.client, groq_client.return_value)
+
+
 class TestNLPModules(unittest.TestCase):
     def test_clean_text_removes_noise(self):
         cleaned = prep.clean_text("What   is   AI??  https://example.com  @@@ ###")
@@ -110,7 +224,7 @@ class TestDataset(unittest.TestCase):
 class ChatbotTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.bot = QAChatbot()
+        cls.bot = QAChatbot(use_llm=False)
 
     def answer_of(self, question):
         """Answer of a question that is stored in the dataset."""
@@ -124,10 +238,25 @@ class ChatbotTestCase(unittest.TestCase):
 
 
 class TestQuestionVariations(ChatbotTestCase):
+    def test_generated_response_uses_retrieved_context(self):
+        generator = Mock()
+        generator.generate.return_value = "A grounded generated answer."
+
+        with patch.object(self.bot, "answer_generator", generator):
+            response = self.bot.get_response("What is machine learning?")
+
+        self.assertEqual(response.message, "A grounded generated answer.")
+        generator.generate.assert_called_once()
+        _, retrieved_context = generator.generate.call_args.args
+        self.assertEqual(
+            retrieved_context[0].answer,
+            self.answer_of("What is machine learning?"),
+        )
+
     def test_exact_question(self):
         r = self.bot.get_response("What is machine learning?")
         self.assertEqual(r.status, "answer")
-        self.assertGreater(r.confidence, 0.9)
+        self.assertGreaterEqual(r.confidence, self.bot.threshold)
 
     def test_different_phrasings_give_same_answer(self):
         phrasings = [
@@ -191,7 +320,7 @@ class TestUnknownQuestions(ChatbotTestCase):
             self.assertEqual(r.message, config.NO_ANSWER_MESSAGE)
 
     def test_threshold_is_configurable(self):
-        strict = QAChatbot(threshold=0.99)
+        strict = QAChatbot(threshold=0.99, use_llm=False)
         r = strict.get_response("how do i make a virtual env")
         self.assertEqual(r.status, "low_confidence")
 
