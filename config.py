@@ -14,12 +14,16 @@ BASE_DIR = Path(__file__).resolve().parent
 DATASET_PATH = BASE_DIR / "dataset" / "questions.csv"
 TEST_SET_PATH = BASE_DIR / "evaluation" / "test_questions.csv"
 REPORT_PATH = BASE_DIR / "evaluation" / "report.txt"
+VECTOR_INDEX_PATH = BASE_DIR / "vector_store" / "questions_index.npz"
 
                                                                               
                   
                                                                               
                                                                            
 CONFIDENCE_THRESHOLD = 0.40
+EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+RETRIEVAL_TOP_K = 3
+GROQ_MODEL = "openai/gpt-oss-20b"
 
                                                                              
                                                          
